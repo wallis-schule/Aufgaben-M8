@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gleichungen mit Befehlsstrichen</title>
+  <style>
+    body { margin: 0; padding: 1rem; background: #edf4f6; color: #17243a; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 34rem; margin: 1rem auto; padding: 1rem; background: white; border-radius: 0.8rem; }
+    h1 { margin-top: 0; font-size: 1.4rem; }
+    table { border-collapse: collapse; margin-block: 1rem; font-size: 1.15rem; }
+    td { padding: 0.2rem; white-space: nowrap; }
+    td:first-child { text-align: right; }
+    button { padding: 0.3rem 0.6rem; font: inherit; border: 1px solid #71949f; border-radius: 0.4rem; background: #e0eff3; cursor: pointer; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .luecke { min-width: 3.5rem; border: 2px dashed #7b909a; background: #f3f7f8; }
+    .luecke[aria-pressed="true"] { outline: 2px solid #00677e; outline-offset: 2px; }
+    .richtig { border-color: #247a4a; background: #e2f5e8; }
+    .falsch { border-color: #aa3131; background: #fceaea; }
+    .reihe { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Gleichungen mit Befehlsstrichen</h1>
+    <p>Wähle zuerst eine Lücke. Klicke dann auf den Baustein, der dort hineingehört.</p>
+    <table aria-label="Lösungsweg"><tbody id="weg"></tbody></table>
+    <div id="bank" class="reihe" role="group" aria-label="Bausteine"></div>
+    <div class="reihe">
+      <button id="pruefen" type="button">Prüfen</button>
+      <button id="zurueck" type="button">Baustein zurücklegen</button>
+      <button id="reset" type="button">Zurücksetzen</button>
+      <button id="neu" type="button">Neues Beispiel</button>
+    </div>
+    <p id="meldung" role="status"></p>
+  </main>
+
+  <script>
+    const element = id => document.getElementById(id);
+    const weg = element('weg');
+    const bank = element('bank');
+    const meldung = element('meldung');
+    const zurueck = element('zurueck');
+
+    const zufall = liste => liste[Math.floor(Math.random() * liste.length)];
+    const bereich = (von, bis) => Array.from({ length: bis - von + 1 }, (_, i) => von + i);
+    const zahl = wert => String(wert).replace('-', '−');
+    const vorzeichen = wert => wert < 0 ? '−' : '+';
+    const xTerm = faktor => faktor === 1 ? 'x' : faktor === -1 ? '−x' : `${zahl(faktor)}x`;
+    const term = (faktor, konstante) => `${xTerm(faktor)} ${vorzeichen(konstante)} ${Math.abs(konstante)}`;
+
+    let loesung, antworten, eingesetzt, luecken, karten, auswahl;
+
+    function istLoesbar(a, b, c, d) {
+      // Bei a = c gibt es keine eindeutige Lösung.
+      if (a === c) return false;
+
+      const x = (d - b) / (a - c);
+      const werte = [a, b, c, d, a - c, d - b, a * x, c * x, a * x + b, c * x + d];
+      return Number.isInteger(x) && x >= 1 && x <= 20
+        && werte.every(wert => Math.abs(wert) <= 200)
+        && a * x + b === c * x + d;
+    }
+
+    function neueAufgabe() {
+      const x = zufall(bereich(1, 20).filter(wert => wert !== loesung));
+      const faktoren = bereich(-5, 5).filter(wert => wert !== 0);
+      const a = zufall(faktoren);
+      const c = zufall(faktoren.filter(wert => Math.abs(a - wert) >= 2 && Math.abs(a - wert) <= 6));
+
+      // d folgt aus a·x + b = c·x + d. b ≠ c hält die Bausteine unterscheidbar.
+      const kandidaten = bereich(-20, 20)
+        .map(b => [a, b, c, (a - c) * x + b])
+        .filter(([a, b, c, d]) => b !== 0 && b !== c && d !== 0 && istLoesbar(a, b, c, d));
+
+      zeigeAufgabe(...zufall(kandidaten));
+      meldung.textContent = 'Neues Beispiel geladen.';
+      luecken[0].focus();
+    }
+
+    function zeigeAufgabe(a, b, c, d) {
+      const faktor = a - c;
+      loesung = (d - b) / faktor;
+      antworten = [
+        vorzeichen(-c) + xTerm(Math.abs(c)),
+        vorzeichen(-b) + Math.abs(b),
+        faktor < 0 ? `: (${zahl(faktor)})` : `: ${faktor}`
+      ];
+
+      const zeilen = [
+        [term(a, b), term(c, d)],
+        [term(faktor, b), zahl(d)],
+        [xTerm(faktor), zahl(d - b)],
+        ['x', zahl(loesung)]
+      ];
+
+      // Die eigene Spalte für den Befehlsstrich hält alle drei Striche auf einer Linie.
+      weg.innerHTML = zeilen.map(([links, rechts], i) => {
+        const befehl = i < antworten.length
+          ? '| <button class="luecke" type="button">…</button>' : '';
+        return `<tr><td>${links}</td><td>=</td><td>${rechts}</td><td>${befehl}</td></tr>`;
+      }).join('');
+
+      const gemischt = [...antworten];
+      for (let i = gemischt.length - 1; i > 0; i--) {
+        const j = zufall(bereich(0, i));
+        [gemischt[i], gemischt[j]] = [gemischt[j], gemischt[i]];
+      }
+
+      bank.innerHTML = gemischt.map(text => `<button type="button">${text}</button>`).join('');
+      luecken = [...weg.querySelectorAll('button')];
+      karten = [...bank.querySelectorAll('button')];
+
+      luecken.forEach((knopf, i) => {
+        knopf.onclick = () => {
+          auswahl = auswahl === i ? null : i;
+          aktualisieren();
+        };
+      });
+
+      karten.forEach(knopf => {
+        knopf.onclick = () => {
+          const index = auswahl;
+          eingesetzt[index] = knopf.textContent;
+          auswahl = null;
+          aktualisieren();
+          luecken[index].focus();
+        };
+      });
+
+      zuruecksetzen();
+    }
+
+    function aktualisieren() {
+      // Vergebene Bausteine verschwinden aus der Bank, ersetzte tauchen wieder auf.
+      luecken.forEach((knopf, i) => {
+        knopf.textContent = eingesetzt[i] ?? '…';
+        knopf.setAttribute('aria-label', `Lücke ${i + 1}, ${eingesetzt[i] ?? 'leer'}`);
+        knopf.setAttribute('aria-pressed', String(auswahl === i));
+        knopf.classList.remove('richtig', 'falsch');
+      });
+
+      for (const karte of karten) {
+        karte.hidden = eingesetzt.includes(karte.textContent);
+        karte.disabled = auswahl === null;
+      }
+
+      zurueck.disabled = auswahl === null || eingesetzt[auswahl] === null;
+      meldung.textContent = '';
+    }
+
+    function zuruecksetzen() {
+      eingesetzt = antworten.map(() => null);
+      auswahl = null;
+      aktualisieren();
+    }
+
+    zurueck.onclick = () => {
+      const index = auswahl;
+      eingesetzt[index] = null;
+      auswahl = null;
+      aktualisieren();
+      luecken[index].focus();
+    };
+
+    element('pruefen').onclick = () => {
+      auswahl = null;
+      aktualisieren();
+
+      const anzahl = antworten.filter((antwort, i) => {
+        if (eingesetzt[i] === null) return false;
+        const stimmt = eingesetzt[i] === antwort;
+        luecken[i].classList.add(stimmt ? 'richtig' : 'falsch');
+        luecken[i].setAttribute('aria-label',
+          `Lücke ${i + 1}, ${eingesetzt[i]}, ${stimmt ? 'richtig' : 'falsch'}`);
+        return stimmt;
+      }).length;
+
+      meldung.textContent = anzahl === antworten.length
+        ? `Alles richtig. Die Lösung ist x = ${loesung}.`
+        : `${anzahl} von ${antworten.length} Bausteinen sind richtig.`;
+    };
+
+    element('reset').onclick = zuruecksetzen;
+    element('neu').onclick = neueAufgabe;
+
+    zeigeAufgabe(3, 5, 1, 17); // Startet mit 3x + 5 = x + 17.
+  </script>
+</body>
+</html>
